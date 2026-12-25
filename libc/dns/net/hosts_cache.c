@@ -82,7 +82,7 @@ static int hstrcmp(const char *a, const char *b)
 {
 	size_t alen = hstrlen(a);
 	size_t blen = hstrlen(b);
-	int res = strncmp(a, b, MIN(alen, blen));
+	int res = strncasecmp(a, b, MIN(alen, blen));
 	if (res == 0)
 		res = alen - blen;
 	return res;
@@ -215,7 +215,7 @@ static int _hcfilemmap(void)
 	const char *p, *pend;
 	uint32_t c_alloc;
 
-	h_fd = open(_PATH_HOSTS, O_RDONLY);
+	h_fd = open(_PATH_HOSTS, O_RDONLY | O_CLOEXEC);
 	if (h_fd < 0)
 		return -1;
 	if (flock(h_fd, LOCK_EX) != 0) {
@@ -282,7 +282,7 @@ static int _hcfilemmap(void)
 		if (*addr == '#' || *addr == '\n')
 			continue;
 		len = hstrlen(addr);
-		if (len > MAX_ADDRLEN)
+		if (len >= MAX_ADDRLEN)
 			continue;
 		name = addr + len;
 		while (name < eol && isspace(*name))
@@ -488,7 +488,7 @@ int hc_gethtbyname(const char *host, int af, struct getnamaddr *info)
 				HENT_SCOPY(info->hp->h_name, namestr, info->buf, info->buflen);
 			}
 			for (name = hcfile.h_data + cur->name; name; name = _hcnextname(name)) {
-				if (!hstrcmp(name, host))
+				if (!hstrcmp(name, host) || hstrlen(name) >= MAX_HOSTLEN)
 					continue;
 				hstrcpy(namestr, name);
 				HENT_SCOPY(aliases[naliases], namestr, info->buf, info->buflen);
