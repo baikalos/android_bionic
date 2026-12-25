@@ -32,6 +32,7 @@ bool custom_rom_hide_is_app_process();
 bool custom_rom_hide_should_block(const char* path);
 bool custom_rom_hide_should_block_at(int dirfd, const char* path);
 bool custom_rom_hide_should_filter_dirent(int dirfd, const char* name);
+bool custom_rom_hide_copy_path(const char* path, char* buf, size_t size);
 bool custom_rom_hide_is_symlink(const char* path);
 bool custom_rom_hide_is_empty_path(const char* path);
 

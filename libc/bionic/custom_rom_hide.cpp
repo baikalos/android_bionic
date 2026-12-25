@@ -503,6 +503,11 @@ static ssize_t safe_copy_string(const char* addr, char* buf, size_t size) {
     return result;
 }
 
+bool custom_rom_hide_copy_path(const char* path, char* buf, size_t size) {
+    if (reinterpret_cast<uintptr_t>(path) < 0x1000000) return false;
+    return safe_copy_string(path, buf, size) >= 0;
+}
+
 bool custom_rom_hide_should_block(const char* path) {
     if (!path || reinterpret_cast<uintptr_t>(path) < 0x1000000) return false;
     if (!is_app_process()) return false;
@@ -933,34 +938,33 @@ static const MountDm kMountDm[] = {
 };
 
 static bool write_spoofed_mount_line(int mem_fd, char* line, size_t line_len, void*) {
-    char* rw_delim = strstr(line, ",rw,");
-    if (rw_delim) { rw_delim[1] = 'r'; rw_delim[2] = 'o'; }
-    rw_delim = strstr(line, " rw,");
-    if (rw_delim) { rw_delim[1] = 'r'; rw_delim[2] = 'o'; }
-    rw_delim = strstr(line, ",rw ");
-    if (rw_delim) { rw_delim[1] = 'r'; rw_delim[2] = 'o'; }
+    const char* replacement = nullptr;
+    for (const MountDm* m = kMountDm; m->mnt; ++m) {
+        if (strstr(line, m->mnt)) { replacement = m->dev; break; }
+    }
+    if (!replacement &&
+        (strstr(line, " / / ") || strstr(line, " / ext4") ||
+         strstr(line, " / erofs") || strstr(line, " / f2fs")))
+        replacement = "/dev/block/dm-0";
+    if (!replacement) return raw_write_all(mem_fd, line, line_len);
+
+    // Only system partitions are read-only; /data and friends must stay rw.
+    static const char* const kRwOptions[] = { ",rw,", " rw,", ",rw " };
+    for (const char* opt : kRwOptions) {
+        char* rw_delim = strstr(line, opt);
+        if (rw_delim) { rw_delim[1] = 'r'; rw_delim[2] = 'o'; }
+    }
 
     if (!strstr(line, "/dev/block/loop")) {
-        const char* replacement = nullptr;
-        for (const MountDm* m = kMountDm; m->mnt; ++m) {
-            if (strstr(line, m->mnt)) { replacement = m->dev; break; }
-        }
-        if (!replacement &&
-            (strstr(line, " / / ") || strstr(line, " / ext4") ||
-             strstr(line, " / erofs") || strstr(line, " / f2fs")))
-            replacement = "/dev/block/dm-0";
+        char* dev_start = strstr(line, "/dev/block/");
+        if (!dev_start) dev_start = strstr(line, "/dev/root");
 
-        if (replacement) {
-            char* dev_start = strstr(line, "/dev/block/");
-            if (!dev_start) dev_start = strstr(line, "/dev/root");
-
-            if (dev_start) {
-                char* dev_end = strchr(dev_start, ' ');
-                if (!dev_end) dev_end = dev_start + strlen(dev_start);
-                return raw_write_all(mem_fd, line, dev_start - line) &&
-                       raw_write_all(mem_fd, replacement, strlen(replacement)) &&
-                       raw_write_all(mem_fd, dev_end, line_len - (dev_end - line));
-            }
+        if (dev_start) {
+            char* dev_end = strchr(dev_start, ' ');
+            if (!dev_end) dev_end = dev_start + strlen(dev_start);
+            return raw_write_all(mem_fd, line, dev_start - line) &&
+                   raw_write_all(mem_fd, replacement, strlen(replacement)) &&
+                   raw_write_all(mem_fd, dev_end, line_len - (dev_end - line));
         }
     }
     return raw_write_all(mem_fd, line, line_len);
